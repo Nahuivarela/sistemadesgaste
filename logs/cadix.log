@@ -1,0 +1,31 @@
+2025-09-17 12:49:56 | INFO     | CADIX | Base de datos inicializada: C:\Users\disco\CADIX\data\cadix.db
+2025-09-17 12:49:57 | INFO     | CADIX | ============================================================
+2025-09-17 12:49:57 | INFO     | CADIX | CADIX Sistema Industrial v2.0.0 - INICIADO
+2025-09-17 12:49:57 | INFO     | CADIX | Fecha y hora: 2025-09-17 12:49:57
+2025-09-17 12:49:57 | INFO     | CADIX | ============================================================
+2025-09-17 12:49:57 | INFO     | CADIX | Aplicación iniciada exitosamente
+2025-09-17 12:50:23 | INFO     | CADIX | ============================================================
+2025-09-17 12:50:23 | INFO     | CADIX | CADIX Sistema - DETENIDO
+2025-09-17 12:50:23 | INFO     | CADIX | Fecha y hora: 2025-09-17 12:50:23
+2025-09-17 12:50:23 | INFO     | CADIX | ============================================================
+2025-09-17 15:45:17 | INFO     | CADIX | Base de datos inicializada: C:\Users\disco\CADIX\data\cadix.db
+2025-09-17 15:45:18 | INFO     | CADIX | ============================================================
+2025-09-17 15:45:18 | INFO     | CADIX | CADIX Sistema Industrial v2.0.0 - INICIADO
+2025-09-17 15:45:18 | INFO     | CADIX | Fecha y hora: 2025-09-17 15:45:18
+2025-09-17 15:45:18 | INFO     | CADIX | ============================================================
+2025-09-17 15:45:18 | INFO     | CADIX | Aplicación iniciada exitosamente
+2025-09-17 15:45:51 | INFO     | CADIX | Nueva sesión iniciada: 20250917_154551 | Operador: Operador | Turno: Turno Mañana
+2025-09-17 15:45:51 | INFO     | CADIX | Modelo ONNX cargado: models/best_y8n.onnx
+2025-09-17 15:45:51 | INFO     | CADIX | Providers disponibles: ['AzureExecutionProvider', 'CPUExecutionProvider']
+2025-09-17 15:45:53 | INFO     | CADIX | CÁMARA: Cámara inicializada | Índice: 0 | Resolución: 1280x720
+2025-09-17 15:45:53 | INFO     | CADIX | Detector inicializado correctamente
+2025-09-17 15:45:53 | INFO     | CADIX | Sistema iniciado - Sesión: 20250917_154551
+2025-09-17 15:45:53 | INFO     | CADIX | Iniciando loop principal del detector
+2025-09-17 15:45:57 | INFO     | CADIX | Sesión finalizada: 20250917_154551 | Mediciones: 0 | One-shots: 0 | Alertas: 0
+2025-09-17 15:45:57 | INFO     | CADIX | Sistema detenido
+2025-09-17 15:45:57 | INFO     | CADIX | CÁMARA: Cámara liberada
+2025-09-17 15:45:57 | INFO     | CADIX | Detector finalizado
+2025-09-17 15:46:11 | INFO     | CADIX | ============================================================
+2025-09-17 15:46:11 | INFO     | CADIX | CADIX Sistema - DETENIDO
+2025-09-17 15:46:11 | INFO     | CADIX | Fecha y hora: 2025-09-17 15:46:11
+2025-09-17 15:46:11 | INFO     | CADIX | ============================================================
