@@ -47,6 +47,12 @@ class CADIXDetector(threading.Thread):
         self.refractory = 0
         self.last_beep_t = 0.0
         
+        # Variables para medición precisa
+        self.measurement_taken = False
+        self.measurement_cooldown = 0
+        self.last_measured_object_id = None
+        self.object_in_measurement_zone = False
+        
         # Métricas de performance
         self.frame_count = 0
         self.detection_count = 0
@@ -381,6 +387,10 @@ class CADIXDetector(threading.Thread):
     
     def _calculate_measurement(self, bbox, W, H):
         """Calcula la medición desde el bounding box"""
+        # Solo calcular si no hemos tomado medición de este objeto
+        if self.measurement_taken and self.measurement_cooldown > 0:
+            return None, None
+            
         x1, y1, x2, y2 = [int(round(v)) for v in bbox]
         
         w_box = max(1, x2 - x1 + 1)
@@ -393,7 +403,7 @@ class CADIXDetector(threading.Thread):
         px_dist = max(0, X2 - X1)
         mm_dist = px_dist * self.config.measurement.px_to_mm
         
-        # Actualizar EMA
+        # Actualizar EMA solo para mediciones válidas
         alpha = self.config.measurement.ema_alpha
         self.ema_val = (
             alpha * mm_dist + (1.0 - alpha) * (self.ema_val if self.ema_val is not None else mm_dist)
@@ -403,6 +413,9 @@ class CADIXDetector(threading.Thread):
     
     def _check_oneshot(self, bbox, mm_dist, W, H):
         """Verifica condición de one-shot"""
+        if mm_dist is None:
+            return
+            
         x1, y1, x2, y2 = bbox
         cx, cy = int(0.5 * (x1 + x2)), int(0.5 * (y1 + y2))
         
@@ -410,12 +423,28 @@ class CADIXDetector(threading.Thread):
         gate_y = H // 2
         y_tolerance = int(self.config.oneshot.gate_y_tolerance_fraction * H)
         
+        # Verificar si el objeto está en la zona de medición
+        in_measurement_zone = abs(cx - gate_x) <= 50  # 50 píxeles de tolerancia
+        
         if self.prev_center is None:
             self.prev_center = (cx, cy)
+            self.object_in_measurement_zone = in_measurement_zone
             return
         
         if self.refractory > 0:
             self.refractory -= 1
+            
+        # Reducir cooldown de medición
+        if self.measurement_cooldown > 0:
+            self.measurement_cooldown -= 1
+            
+        # Reset de medición cuando el objeto sale de la zona
+        if self.object_in_measurement_zone and not in_measurement_zone:
+            self.measurement_taken = False
+            self.measurement_cooldown = 0
+            self.logger.debug("Objeto salió de zona de medición - reset para nueva medición")
+            
+        self.object_in_measurement_zone = in_measurement_zone
         
         # Verificar cruce
         prev_side = np.sign(self.prev_center[0] - gate_x)
@@ -433,7 +462,8 @@ class CADIXDetector(threading.Thread):
         # Verificar posición vertical
         near_center_y = abs(cy - gate_y) <= y_tolerance
         
-        if crossed and dir_ok and near_center_y and self.refractory == 0:
+        # Solo disparar si no hemos tomado medición y cumple condiciones
+        if crossed and dir_ok and near_center_y and self.refractory == 0 and not self.measurement_taken:
             # Disparar one-shot
             value = (
                 float(self.ema_val) if (self.config.measurement.use_ema_for_shots and self.ema_val is not None)
@@ -449,6 +479,8 @@ class CADIXDetector(threading.Thread):
                     self.logger.error(f"Error en callback de one-shot: {e}")
             
             self.refractory = self.config.oneshot.refractory_frames
+            self.measurement_taken = True
+            self.measurement_cooldown = 30  # 30 frames de cooldown
             self.logger.info(f"One-shot disparado: {value:.2f}mm ({direction})")
         
         self.prev_center = (cx, cy)
@@ -485,6 +517,19 @@ class CADIXDetector(threading.Thread):
             gate_x = int(self.config.oneshot.gate_x_ratio * W)
             cv.line(image, (gate_x, 0), (gate_x, H), (0, 0, 255), 1, cv.LINE_AA)
             
+            # Zona de medición (área alrededor del gate)
+            zone_left = max(0, gate_x - 50)
+            zone_right = min(W, gate_x + 50)
+            cv.rectangle(image, (zone_left, 0), (zone_right, H), (255, 255, 0), 1, cv.LINE_AA)
+            
+            # Indicador de estado de medición
+            if self.measurement_taken:
+                cv.putText(image, "MEDICION TOMADA", (gate_x - 80, 30), 
+                          cv.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2, cv.LINE_AA)
+            elif self.object_in_measurement_zone:
+                cv.putText(image, "EN ZONA DE MEDICION", (gate_x - 90, 30), 
+                          cv.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2, cv.LINE_AA)
+            
             # Bounding boxes de todas las detecciones
             for (x1, y1, x2, y2), score in zip(boxes.astype(int), scores):
                 cv.rectangle(image, (x1, y1), (x2, y2), (80, 180, 230), 1, cv.LINE_AA)
@@ -494,12 +539,16 @@ class CADIXDetector(threading.Thread):
             # Bbox trackeado (suavizado)
             if self.lock_bbox_smooth is not None:
                 x1, y1, x2, y2 = [int(round(v)) for v in self.lock_bbox_smooth]
-                cv.rectangle(image, (x1, y1), (x2, y2), (50, 220, 120), 2, cv.LINE_AA)
+                # Color diferente si ya se tomó medición
+                color = (50, 220, 120) if not self.measurement_taken else (120, 120, 50)
+                cv.rectangle(image, (x1, y1), (x2, y2), color, 2, cv.LINE_AA)
             
             # Línea de medición
             if measurement_line:
                 x1, y, x2, _ = measurement_line
-                cv.line(image, (x1, y), (x2, y), (255, 0, 255), 2, cv.LINE_AA)
+                # Color diferente si ya se tomó medición
+                line_color = (255, 0, 255) if not self.measurement_taken else (128, 128, 128)
+                cv.line(image, (x1, y), (x2, y), line_color, 2, cv.LINE_AA)
                 cv.circle(image, (x1, y), 4, (255, 0, 0), -1, cv.LINE_AA)
                 cv.circle(image, (x2, y), 4, (255, 0, 0), -1, cv.LINE_AA)
         
@@ -658,19 +707,29 @@ class CADIXDetector(threading.Thread):
                     # Calcular medición
                     mm_dist, measurement_line = self._calculate_measurement(tracked_box, W, H)
                     
-                    # Verificar one-shot
-                    self._check_oneshot(tracked_box, mm_dist, W, H)
+                    # Verificar one-shot solo si tenemos medición válida
+                    if mm_dist is not None:
+                        self._check_oneshot(tracked_box, mm_dist, W, H)
                     
-                    # Verificar alertas
-                    self._check_alerts(mm_dist)
+                        # Verificar alertas solo para mediciones nuevas
+                        if not self.measurement_taken:
+                            self._check_alerts(mm_dist)
                 else:
                     # Reset tracking para one-shot
                     self.prev_center = None
+                    # Reset de medición cuando no hay detección
+                    if self.measurement_taken:
+                        self.measurement_taken = False
+                        self.measurement_cooldown = 0
+                        self.object_in_measurement_zone = False
                 
                 # Dibujar overlays
                 output_image = bgr.copy()
                 self._draw_overlays(output_image, boxes, scores, tracked_box, measurement_line, W, H)
-                self._draw_info(output_image, mm_dist or 0, tracked_box is not None, W, H)
+                
+                # Solo mostrar info de medición si es válida y no está en cooldown
+                display_measurement = mm_dist if (mm_dist is not None and not self.measurement_taken) else 0
+                self._draw_info(output_image, display_measurement, tracked_box is not None, W, H)
                 
                 # Callbacks
                 try:
@@ -680,7 +739,10 @@ class CADIXDetector(threading.Thread):
                 
                 # Actualizar métricas
                 self._update_fps()
-                self._update_stats(mm_dist, confidence)
+                
+                # Solo actualizar stats para mediciones válidas y nuevas
+                if mm_dist is not None and not self.measurement_taken:
+                    self._update_stats(mm_dist, confidence)
                 
                 # Control de velocidad
                 elapsed = time.time() - start_time

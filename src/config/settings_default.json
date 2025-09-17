@@ -1,0 +1,8 @@
+@@ .. @@
+   "oneshot": {
+     "gate_x_ratio": 0.50,
+     "gate_y_tolerance_fraction": 0.22,
+-    "refractory_frames": 14,
++    "refractory_frames": 30,
+     "shot_direction": "any"
+   },
