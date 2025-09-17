@@ -387,29 +387,38 @@ class CADIXDetector(threading.Thread):
     
     def _calculate_measurement(self, bbox, W, H):
         """Calcula la medición desde el bounding box"""
-        # Solo calcular si no hemos tomado medición de este objeto
-        if self.measurement_taken and self.measurement_cooldown > 0:
-            return None, None
-            
         x1, y1, x2, y2 = [int(round(v)) for v in bbox]
         
-        w_box = max(1, x2 - x1 + 1)
-        margin = int(round(self.config.measurement.margin_fraction * w_box))
+        # Calcular dimensiones del bounding box
+        w_box = max(1, x2 - x1)
+        h_box = max(1, y2 - y1)
         
-        X1 = max(0, x1 + margin)
-        X2 = min(W-1, x2 - margin)
-        Yc = int(round(0.5 * (y1 + y2)))
+        # Para medir solo la parte interior, usamos un margen más grande
+        # que se enfoque en el área central del eslabón
+        margin_x = int(round(0.25 * w_box))  # 25% de margen horizontal
+        margin_y = int(round(0.15 * h_box))  # 15% de margen vertical
         
+        # Coordenadas de la parte interior (área rosa en la imagen)
+        X1 = max(0, x1 + margin_x)
+        X2 = min(W-1, x2 - margin_x)
+        Y1 = max(0, y1 + margin_y)
+        Y2 = min(H-1, y2 - margin_y)
+        
+        # Centro vertical de la parte interior
+        Yc = int(round(0.5 * (Y1 + Y2)))
+        
+        # Distancia en píxeles de la parte interior
         px_dist = max(0, X2 - X1)
         mm_dist = px_dist * self.config.measurement.px_to_mm
         
-        # Actualizar EMA solo para mediciones válidas
+        # Actualizar EMA
         alpha = self.config.measurement.ema_alpha
         self.ema_val = (
             alpha * mm_dist + (1.0 - alpha) * (self.ema_val if self.ema_val is not None else mm_dist)
         )
         
-        return mm_dist, (X1, Yc, X2, Yc)
+        # Retornar medición y líneas de medición (puntos azules)
+        return mm_dist, (X1, Yc, X2, Yc, Y1, Y2)
     
     def _check_oneshot(self, bbox, mm_dist, W, H):
         """Verifica condición de one-shot"""
@@ -543,14 +552,21 @@ class CADIXDetector(threading.Thread):
                 color = (50, 220, 120) if not self.measurement_taken else (120, 120, 50)
                 cv.rectangle(image, (x1, y1), (x2, y2), color, 2, cv.LINE_AA)
             
-            # Línea de medición
+            # Línea de medición con puntos azules
             if measurement_line:
-                x1, y, x2, _ = measurement_line
+                if len(measurement_line) == 6:
+                    x1, y, x2, _, y1, y2 = measurement_line
+                else:
+                    x1, y, x2, _ = measurement_line
+                    y1, y2 = y, y
+                
                 # Color diferente si ya se tomó medición
                 line_color = (255, 0, 255) if not self.measurement_taken else (128, 128, 128)
                 cv.line(image, (x1, y), (x2, y), line_color, 2, cv.LINE_AA)
-                cv.circle(image, (x1, y), 4, (255, 0, 0), -1, cv.LINE_AA)
-                cv.circle(image, (x2, y), 4, (255, 0, 0), -1, cv.LINE_AA)
+                
+                # Puntos azules en los extremos (como en la imagen)
+                cv.circle(image, (x1, y), 4, (255, 0, 0), -1, cv.LINE_AA)  # Punto azul izquierdo
+                cv.circle(image, (x2, y), 4, (255, 0, 0), -1, cv.LINE_AA)  # Punto azul derecho
         
         except Exception as e:
             self.logger.error(f"Error dibujando overlays: {e}")

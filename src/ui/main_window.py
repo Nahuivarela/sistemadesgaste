@@ -299,32 +299,72 @@ class CADIXMainWindow:
         ).pack(pady=(10, 5))
         
         # Grid de métricas
-        grid_frame = ctk.CTkFrame(metrics_frame)
-        grid_frame.pack(fill="x", padx=10, pady=(5, 10))
+        self.metrics_grid_frame = ctk.CTkFrame(metrics_frame)
+        self.metrics_grid_frame.pack(fill="x", padx=10, pady=(5, 10))
         
+        # Crear labels que se actualizarán dinámicamente
+        self.metric_labels = {}
+        self._create_metric_labels()
+        
+        # Iniciar actualización automática de métricas
+        self._update_metrics_display()
+    
+    def _create_metric_labels(self):
+        """Crea los labels de métricas"""
         metrics = [
-            ("Última medición:", self.last_measurement, "mm"),
-            ("Promedio EMA:", self.ema_measurement, "mm"),
-            ("Promedio sesión:", self.avg_measurement, "mm"),
-            ("FPS actual:", self.current_fps, "fps"),
-            ("Detecciones:", self.detection_count, ""),
-            ("Alertas:", self.alert_count, "")
+            ("last", "Última medición:", self.last_measurement, "mm"),
+            ("ema", "Promedio EMA:", self.ema_measurement, "mm"),
+            ("avg", "Promedio sesión:", self.avg_measurement, "mm"),
+            ("fps", "FPS actual:", self.current_fps, "fps"),
+            ("detections", "Detecciones:", self.detection_count, ""),
+            ("alerts", "Alertas:", self.alert_count, "")
         ]
         
-        for i, (label, var, unit) in enumerate(metrics):
+        for i, (key, label, var, unit) in enumerate(metrics):
             row = i // 2
             col = (i % 2) * 2
             
-            ctk.CTkLabel(grid_frame, text=label).grid(
+            # Label del nombre
+            name_label = ctk.CTkLabel(self.metrics_grid_frame, text=label)
+            name_label.grid(
                 row=row, column=col, sticky="w", padx=5, pady=2
             )
             
-            value_text = f"{var.get()}{' ' + unit if unit else ''}"
-            ctk.CTkLabel(
-                grid_frame,
-                text=value_text,
+            # Label del valor
+            value_label = ctk.CTkLabel(
+                self.metrics_grid_frame,
+                text="—",
                 font=ctk.CTkFont(weight="bold")
-            ).grid(row=row, column=col+1, sticky="e", padx=5, pady=2)
+            )
+            value_label.grid(row=row, column=col+1, sticky="e", padx=5, pady=2)
+            
+            # Guardar referencia para actualización
+            self.metric_labels[key] = {
+                'var': var,
+                'label': value_label,
+                'unit': unit
+            }
+    
+    def _update_metrics_display(self):
+        """Actualiza la visualización de métricas"""
+        try:
+            for key, info in self.metric_labels.items():
+                var = info['var']
+                label = info['label']
+                unit = info['unit']
+                
+                value = var.get()
+                if value and value != "—":
+                    display_text = f"{value}{' ' + unit if unit else ''}"
+                    label.configure(text=display_text)
+                else:
+                    label.configure(text="—")
+        
+        except Exception as e:
+            self.logger.error(f"Error actualizando métricas: {e}")
+        
+        # Programar siguiente actualización
+        self.root.after(500, self._update_metrics_display)
     
     def _build_chart_panel(self, parent):
         """Panel con gráfico de historial"""
@@ -535,14 +575,21 @@ class CADIXMainWindow:
     def _on_stats_update(self, last_mm, ema_mm, avg_mm, update_plot=False):
         """Callback para actualización de estadísticas"""
         try:
-            self.last_measurement.set(f"{last_mm:.1f}")
-            self.ema_measurement.set(f"{ema_mm:.1f}")
-            self.avg_measurement.set(f"{avg_mm:.1f}")
+            # Actualizar métricas solo si hay valores válidos
+            if last_mm is not None and last_mm > 0:
+                self.last_measurement.set(f"{last_mm:.1f}")
+            
+            if ema_mm is not None and ema_mm > 0:
+                self.ema_measurement.set(f"{ema_mm:.1f}")
+            
+            if avg_mm is not None and avg_mm > 0:
+                self.avg_measurement.set(f"{avg_mm:.1f}")
             
             # Actualizar historial
-            self.measurement_history.append(last_mm)
-            if len(self.measurement_history) > 200:
-                self.measurement_history = self.measurement_history[-200:]
+            if last_mm is not None and last_mm > 0:
+                self.measurement_history.append(last_mm)
+                if len(self.measurement_history) > 200:
+                    self.measurement_history = self.measurement_history[-200:]
             
             # Actualizar gráfico
             if update_plot and self.measurement_history:
@@ -552,7 +599,7 @@ class CADIXMainWindow:
                 self.canvas.draw_idle()
             
             # Guardar en base de datos (cada 10 mediciones para no saturar)
-            if len(self.measurement_history) % 10 == 0:
+            if last_mm is not None and last_mm > 0 and len(self.measurement_history) % 10 == 0:
                 self.db.save_measurement(
                     value_mm=last_mm,
                     ema_value=ema_mm,
@@ -593,6 +640,10 @@ class CADIXMainWindow:
                 'value': value_mm,
                 'direction': direction
             })
+            
+            # Actualizar contador de detecciones en tiempo real
+            current_count = int(self.detection_count.get())
+            self.detection_count.set(str(current_count + 1))
             
             self.logger.info(f"Medición one-shot registrada: {value_mm:.1f}mm ({direction})")
             
@@ -660,19 +711,136 @@ class CADIXMainWindow:
             
             # Seleccionar archivo
             filename = filedialog.asksaveasfilename(
-                defaultextension=".csv",
-                filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+                defaultextension=".xlsx",
+                filetypes=[("Excel files", "*.xlsx"), ("CSV files", "*.csv"), ("All files", "*.*")],
                 initialfilename=f"cadix_export_{self.current_session}.csv"
             )
             
             if filename:
-                # TODO: Implementar exportación real
-                messagebox.showinfo("Exportación", f"Datos exportados a:\n{filename}")
-                self.logger.info(f"Datos exportados a: {filename}")
+                success = self._export_to_excel(filename)
+                if success:
+                    messagebox.showinfo("Exportación", f"Datos exportados exitosamente a:\n{filename}")
+                    self.logger.info(f"Datos exportados a: {filename}")
+                else:
+                    messagebox.showerror("Error", "Error exportando datos")
         
         except Exception as e:
             messagebox.showerror("Error", f"Error exportando datos:\n{str(e)}")
             self.logger.error(f"Error exportando datos: {e}")
+    
+    def _export_to_excel(self, filename: str) -> bool:
+        """Exporta datos a Excel"""
+        try:
+            import pandas as pd
+            from datetime import datetime
+            
+            # Obtener datos de one-shots
+            oneshots = self.db.get_recent_oneshots(limit=1000)  # Últimas 1000 mediciones
+            
+            if not oneshots:
+                messagebox.showwarning("Sin datos", "No hay mediciones para exportar")
+                return False
+            
+            # Crear DataFrame
+            data = []
+            for shot in oneshots:
+                data.append({
+                    'Fecha y Hora': shot['timestamp'],
+                    'Medición (mm)': shot['value_mm'],
+                    'Medición (cm)': shot['value_cm'],
+                    'Dirección': shot['direction'],
+                    'Operador': shot['operator'] or 'N/A'
+                })
+            
+            df = pd.DataFrame(data)
+            
+            # Crear archivo Excel con múltiples hojas
+            with pd.ExcelWriter(filename, engine='openpyxl') as writer:
+                # Hoja principal con mediciones
+                df.to_excel(writer, sheet_name='Mediciones', index=False)
+                
+                # Hoja de estadísticas
+                stats_data = {
+                    'Métrica': [
+                        'Total de mediciones',
+                        'Promedio (mm)',
+                        'Mínimo (mm)',
+                        'Máximo (mm)',
+                        'Desviación estándar',
+                        'Mediciones L2R',
+                        'Mediciones R2L'
+                    ],
+                    'Valor': [
+                        len(df),
+                        f"{df['Medición (mm)'].mean():.2f}",
+                        f"{df['Medición (mm)'].min():.2f}",
+                        f"{df['Medición (mm)'].max():.2f}",
+                        f"{df['Medición (mm)'].std():.2f}",
+                        len(df[df['Dirección'] == 'L2R']),
+                        len(df[df['Dirección'] == 'R2L'])
+                    ]
+                }
+                
+                stats_df = pd.DataFrame(stats_data)
+                stats_df.to_excel(writer, sheet_name='Estadísticas', index=False)
+                
+                # Hoja de información de sesión
+                session_info = {
+                    'Información': [
+                        'ID de Sesión',
+                        'Fecha de Exportación',
+                        'Sistema',
+                        'Versión'
+                    ],
+                    'Valor': [
+                        self.current_session or 'N/A',
+                        datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        'CADIX - Sistema Industrial',
+                        self.config.version
+                    ]
+                }
+                
+                info_df = pd.DataFrame(session_info)
+                info_df.to_excel(writer, sheet_name='Información', index=False)
+            
+            return True
+            
+        except ImportError:
+            # Si pandas no está disponible, exportar como CSV
+            return self._export_to_csv(filename.replace('.xlsx', '.csv'))
+        except Exception as e:
+            self.logger.error(f"Error exportando a Excel: {e}")
+            return False
+    
+    def _export_to_csv(self, filename: str) -> bool:
+        """Exporta datos a CSV como alternativa"""
+        try:
+            import csv
+            
+            oneshots = self.db.get_recent_oneshots(limit=1000)
+            
+            if not oneshots:
+                return False
+            
+            with open(filename, 'w', newline='', encoding='utf-8') as csvfile:
+                fieldnames = ['Fecha y Hora', 'Medición (mm)', 'Medición (cm)', 'Dirección', 'Operador']
+                writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+                
+                writer.writeheader()
+                for shot in oneshots:
+                    writer.writerow({
+                        'Fecha y Hora': shot['timestamp'],
+                        'Medición (mm)': shot['value_mm'],
+                        'Medición (cm)': shot['value_cm'],
+                        'Dirección': shot['direction'],
+                        'Operador': shot['operator'] or 'N/A'
+                    })
+            
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Error exportando a CSV: {e}")
+            return False
     
     def _open_calibration(self):
         """Abre herramienta de calibración"""
@@ -686,7 +854,7 @@ class CADIXMainWindow:
             if success:
                 messagebox.showinfo("Backup", "Backup creado exitosamente")
                 self.logger.info("Backup de base de datos creado")
-            else:
+        if mm_dist is not None and mm_dist > 0:
                 messagebox.showerror("Error", "Error creando backup")
         
         except Exception as e:
